@@ -104,15 +104,59 @@ export function PricingProvider({ children }) {
   const resetFilm   = useCallback(makeReset(setFilmData, setFilmHistory, 'film', 'filmHistory'), []);
   const restoreFilm = useCallback(makeRestore(filmData, setFilmData, filmHistory, setFilmHistory, 'film', 'filmHistory'), [filmData, filmHistory]);
 
+  // ── Cell-level edits (inline grid) ──────────────
+  // 셀 수정 시: drillData가 null이면 기본값을 스냅샷으로 만들어 업로드 상태로 전환
+  const updateDrillCell = useCallback((vendor, layer, stack, field, value) => {
+    const base = drillData || { vendors: DEFAULT_DRILL_VENDORS, prices: DEFAULT_DRILL_PRICES };
+    const nextPrices = { ...base.prices };
+    nextPrices[vendor] = { ...(nextPrices[vendor] || {}) };
+    nextPrices[vendor][layer] = { ...(nextPrices[vendor][layer] || {}) };
+    nextPrices[vendor][layer][String(stack)] = {
+      ...(nextPrices[vendor][layer][String(stack)] || {}),
+      [field]: value,
+    };
+    const next = { ...base, vendors: { ...base.vendors }, prices: nextPrices };
+    setDrillData(next);
+    const cur = loadStored();
+    saveStored({ ...cur, drill: next, updatedAt: new Date().toISOString() });
+  }, [drillData]);
+
+  const updateDrillVendorMeta = useCallback((vendor, field, value) => {
+    const base = drillData || { vendors: DEFAULT_DRILL_VENDORS, prices: DEFAULT_DRILL_PRICES };
+    const nextVendors = { ...base.vendors };
+    nextVendors[vendor] = { ...(nextVendors[vendor] || {}), [field]: value };
+    const next = { ...base, vendors: nextVendors, prices: { ...base.prices } };
+    setDrillData(next);
+    const cur = loadStored();
+    saveStored({ ...cur, drill: next, updatedAt: new Date().toISOString() });
+  }, [drillData]);
+
+  const updateFilmCell = useCallback((vendor, idx, field, value) => {
+    const base = filmData || { vendors: FILM_DEFAULT_VENDORS_COPY(), prices: FILM_DEFAULT_PRICES_COPY() };
+    const nextPrices = { ...base.prices };
+    const rows = (nextPrices[vendor] || []).map(r =>
+      r.idx === idx ? { ...r, [field]: value } : r
+    );
+    nextPrices[vendor] = rows;
+    const next = { ...base, vendors: { ...base.vendors }, prices: nextPrices };
+    setFilmData(next);
+    const cur = loadStored();
+    saveStored({ ...cur, film: next, updatedAt: new Date().toISOString() });
+  }, [filmData]);
+
   return (
     <PricingContext.Provider value={{
-      drillVendors, drillPrices, drillData, drillHistory, usingUploadedDrill, updateDrill, resetDrill, restoreDrill,
-      filmVendors,  filmPrices,  filmData,  filmHistory,  usingUploadedFilm,  updateFilm,  resetFilm,  restoreFilm,
+      drillVendors, drillPrices, drillData, drillHistory, usingUploadedDrill, updateDrill, resetDrill, restoreDrill, updateDrillCell, updateDrillVendorMeta,
+      filmVendors,  filmPrices,  filmData,  filmHistory,  usingUploadedFilm,  updateFilm,  resetFilm,  restoreFilm,  updateFilmCell,
     }}>
       {children}
     </PricingContext.Provider>
   );
 }
+
+// 기본값 객체를 매번 새 사본으로 만들기 위한 헬퍼 (참조 공유 방지)
+function FILM_DEFAULT_VENDORS_COPY() { return JSON.parse(JSON.stringify(DEFAULT_FILM_VENDORS)); }
+function FILM_DEFAULT_PRICES_COPY()  { return JSON.parse(JSON.stringify(DEFAULT_FILM_PRICES));  }
 
 export function usePricing() {
   const ctx = useContext(PricingContext);

@@ -3,6 +3,7 @@ import { usePricing } from '../context/PricingContext.jsx';
 import { parseDrillExcel, parseFilmExcel } from '../utils/parsePricingExcel.js';
 import { fmt } from '../utils/format.js';
 import { checkSupabaseConnection, isSupabaseConfigured } from '../lib/supabase.js';
+import useBodyScrollLock from '../hooks/useBodyScrollLock.js';
 
 const CATEGORIES = [
   { key: 'drill',      label: '드릴 단가표', sub: '02_드릴_단가표.xlsx', available: true },
@@ -15,6 +16,7 @@ export default function DataUploadDialog({ open, onClose }) {
   const [selectedVendor, setSelectedVendor] = useState(null);
 
   useEffect(() => { setSelectedVendor(null); }, [selectedCategory]);
+  useBodyScrollLock(open);
   if (!open) return null;
 
   return (
@@ -227,7 +229,8 @@ function DetailPane({ category, vendor }) {
   );
 }
 
-function DrillPriceTable({ prices }) {
+function DrillPriceTable({ vendor, prices }) {
+  const { updateDrillCell } = usePricing();
   const layerOrder = ['double', 'multi'];
   return (
     <div className="detail-tables">
@@ -237,7 +240,7 @@ function DrillPriceTable({ prices }) {
         return (
           <section key={layer} className="detail-table-section">
             <h4 className="detail-section-title">{layer === 'double' ? 'Double · 양면' : 'Multi · 다층'}</h4>
-            <table className="vendor-price-table">
+            <table className="vendor-price-table editable">
               <thead>
                 <tr>
                   <th>Stack</th>
@@ -255,12 +258,12 @@ function DrillPriceTable({ prices }) {
                   .map(([stack, p]) => (
                     <tr key={stack}>
                       <td>{stack}</td>
-                      <td className="num">{p.eh1 ?? '-'}</td>
-                      <td className="num">{p.eh2 ?? '-'}</td>
-                      <td className="num">{p.sh1 != null ? fmt(p.sh1) : '-'}</td>
-                      <td className="num">{p.sh2 != null ? fmt(p.sh2) : '-'}</td>
-                      <td className="num">{p.sample != null ? fmt(p.sample) : '-'}</td>
-                      <td className="num">{p.extra  != null ? fmt(p.extra)  : '-'}</td>
+                      <EditableNumCell value={p.eh1} step={0.01} onCommit={v => updateDrillCell(vendor, layer, stack, 'eh1', v)} />
+                      <EditableNumCell value={p.eh2} step={0.01} onCommit={v => updateDrillCell(vendor, layer, stack, 'eh2', v)} />
+                      <EditableNumCell value={p.sh1} step={100} format="comma" onCommit={v => updateDrillCell(vendor, layer, stack, 'sh1', v)} />
+                      <EditableNumCell value={p.sh2} step={100} format="comma" onCommit={v => updateDrillCell(vendor, layer, stack, 'sh2', v)} />
+                      <EditableNumCell value={p.sample} step={1000} format="comma" onCommit={v => updateDrillCell(vendor, layer, stack, 'sample', v)} />
+                      <EditableNumCell value={p.extra}  step={1000} format="comma" onCommit={v => updateDrillCell(vendor, layer, stack, 'extra', v)} />
                     </tr>
                   ))}
               </tbody>
@@ -268,20 +271,25 @@ function DrillPriceTable({ prices }) {
           </section>
         );
       })}
+      <p className="detail-hint">
+        ◆ 셀을 클릭해서 값 수정 후 Enter 또는 다른 곳 클릭 시 즉시 저장됩니다. 빈 셀(<code>-</code>)은 값을 입력하면 활성화됩니다.
+      </p>
     </div>
   );
 }
 
-function FilmPriceTable({ prices }) {
+function FilmPriceTable({ vendor, prices }) {
+  const { updateFilmCell } = usePricing();
   return (
     <div className="detail-tables">
       <section className="detail-table-section">
         <h4 className="detail-section-title">필름 사이즈 · 단가</h4>
-        <table className="vendor-price-table">
+        <table className="vendor-price-table editable">
           <thead>
             <tr>
               <th>구간</th>
-              <th>사이즈 mm</th>
+              <th className="num">가로 mm</th>
+              <th className="num">세로 mm</th>
               <th>사이즈 inch</th>
               <th className="num">일반</th>
               <th className="num">코팅</th>
@@ -291,16 +299,70 @@ function FilmPriceTable({ prices }) {
             {prices.map(s => (
               <tr key={s.idx}>
                 <td>{s.idx}</td>
-                <td>{s.w} × {s.h}</td>
+                <EditableNumCell value={s.w} step={0.1} onCommit={v => updateFilmCell(vendor, s.idx, 'w', v)} />
+                <EditableNumCell value={s.h} step={0.1} onCommit={v => updateFilmCell(vendor, s.idx, 'h', v)} />
                 <td>{(s.w / 25.4).toFixed(0)} × {(s.h / 25.4).toFixed(0)}</td>
-                <td className="num">{s.normal != null ? fmt(s.normal) : '-'}</td>
-                <td className="num">{s.coat   != null ? fmt(s.coat)   : '-'}</td>
+                <EditableNumCell value={s.normal} step={100} format="comma" onCommit={v => updateFilmCell(vendor, s.idx, 'normal', v)} />
+                <EditableNumCell value={s.coat}   step={100} format="comma" onCommit={v => updateFilmCell(vendor, s.idx, 'coat',   v)} />
               </tr>
             ))}
           </tbody>
         </table>
       </section>
+      <p className="detail-hint">
+        ◆ 셀 클릭 → 값 입력 → Enter / 포커스 이동 시 즉시 저장. inch는 mm 기반 자동 계산.
+      </p>
     </div>
+  );
+}
+
+// ─── 편집 가능한 숫자 셀 ──────────────────────────
+function EditableNumCell({ value, step = 1, format, onCommit }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState('');
+
+  const display = value == null
+    ? '-'
+    : format === 'comma' ? fmt(value) : value;
+
+  const commit = () => {
+    setEditing(false);
+    if (draft === '' || draft === '-') {
+      if (value != null) onCommit(null);
+      return;
+    }
+    const n = Number(draft);
+    if (!Number.isFinite(n)) return;
+    if (n !== value) onCommit(n);
+  };
+
+  if (!editing) {
+    return (
+      <td
+        className={'num editable-cell' + (value == null ? ' empty' : '')}
+        onClick={() => { setDraft(value == null ? '' : String(value)); setEditing(true); }}
+        title="클릭하여 수정"
+      >
+        {display}
+      </td>
+    );
+  }
+
+  return (
+    <td className="num editable-cell editing">
+      <input
+        autoFocus
+        type="number"
+        step={step}
+        value={draft}
+        onChange={e => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={e => {
+          if (e.key === 'Enter') { e.currentTarget.blur(); }
+          else if (e.key === 'Escape') { setEditing(false); }
+        }}
+      />
+    </td>
   );
 }
 

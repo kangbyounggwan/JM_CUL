@@ -1,5 +1,5 @@
 import { useQuote } from '../../context/QuoteContext.jsx';
-import { Step, Field, Segmented, NumInput } from '../ui.jsx';
+import { Step, Field, Segmented, NumInput, HoverHint } from '../ui.jsx';
 
 export default function Step4Surface() {
   const { state, update, openStep, toggleStep, derived } = useQuote();
@@ -15,22 +15,24 @@ export default function Step4Surface() {
       isOpen={openStep === 4}
       onToggle={() => toggleStep(4)}
     >
-      <Field label="표면처리 방식" req>
-        <Segmented
-          name="surf"
-          value={state.surface}
-          onChange={v => update('surface', v)}
-          options={[
-            { value: 'OSP', label: 'OSP' },
-            { value: 'TIN', label: 'TIN' },
-            { value: 'ENIG', label: 'ENIG' },
-            { value: 'ENEPIG', label: 'ENEPIG' },
-            { value: 'HASL', label: 'HASL' },
-          ]}
-        />
+      <Field label="표면처리 방식" req gerberKey="surface" helpKey="surface">
+        <span className="control-with-hint">
+          <Segmented
+            name="surf"
+            value={state.surface}
+            onChange={v => update('surface', v)}
+            options={[
+              { value: 'OSP',    label: 'OSP' },
+              { value: 'TIN',    label: 'TIN' },
+              { value: 'ENIG3',  label: 'ENIG 0.03μm' },
+              { value: 'ENIG5',  label: 'ENIG 0.05μm' },
+              { value: 'ENEPIG', label: 'ENEPIG' },
+              { value: 'HASL',   label: 'HASL' },
+            ]}
+          />
+          <HoverHint text={derived.surfHint} />
+        </span>
       </Field>
-
-      <div className="field-hint">{derived.surfHint}</div>
 
       <Field label="단가" opt="업체 단가 직접 입력">
         <NumInput

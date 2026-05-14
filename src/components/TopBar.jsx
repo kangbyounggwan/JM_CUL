@@ -2,10 +2,12 @@ import { useState } from 'react';
 import { useQuote } from '../context/QuoteContext.jsx';
 import { fmt } from '../utils/format.js';
 import DataUploadDialog from './DataUploadDialog.jsx';
+import GerberUploadDialog from './GerberUploadDialog.jsx';
 
 export default function TopBar() {
   const { derived } = useQuote();
   const [uploadOpen, setUploadOpen] = useState(false);
+  const [gerberOpen, setGerberOpen] = useState(false);
 
   const scrollToQuote = () => {
     document.getElementById('quote')?.scrollIntoView({ behavior: 'smooth' });
@@ -20,6 +22,12 @@ export default function TopBar() {
             FACTOR <span className="brand-sub">/ PCB 견적 시스템</span>
           </div>
           <div className="topbar-right">
+            <button
+              className="btn-topbar-link"
+              onClick={() => setGerberOpen(true)}
+            >
+              거버 업로드
+            </button>
             <button
               className="btn-topbar-link"
               onClick={() => setUploadOpen(true)}
@@ -37,6 +45,7 @@ export default function TopBar() {
         </div>
       </div>
       <DataUploadDialog open={uploadOpen} onClose={() => setUploadOpen(false)} />
+      <GerberUploadDialog open={gerberOpen} onClose={() => setGerberOpen(false)} />
     </>
   );
 }

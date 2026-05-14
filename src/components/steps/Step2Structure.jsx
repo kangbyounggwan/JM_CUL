@@ -16,7 +16,7 @@ export default function Step2Structure() {
       isOpen={openStep === 2}
       onToggle={() => toggleStep(2)}
     >
-      <Field label="제품 종류" req>
+      <Field label="제품 종류" req gerberKey="structure">
         <Segmented
           name="struct"
           value={state.structure}
@@ -29,7 +29,7 @@ export default function Step2Structure() {
       </Field>
 
       {isMulti && (
-        <Field label="층수 (Layer)">
+        <Field label="층수 (Layer)" gerberKey="layer">
           <Segmented
             name="layer"
             value={state.layer}
@@ -44,16 +44,15 @@ export default function Step2Structure() {
         </Field>
       )}
 
-      <Field label="판넬 두께" opt="고객사 제공">
+      <Field label="재질" req opt="Base Material" gerberKey="material" helpKey="material">
         <Segmented
-          name="thick"
-          value={state.thickness}
-          onChange={v => update('thickness', Number(v))}
+          name="material"
+          value={state.material}
+          onChange={v => update('material', v)}
           options={[
-            { value: 1.6, label: '1.6 mm' },
-            { value: 2.0, label: '2.0 mm' },
-            { value: 2.4, label: '2.4 mm' },
-            { value: 3.2, label: '3.2 mm' },
+            { value: 'FR4-N',   label: 'FR-4 Normal' },
+            { value: 'FR4-HTG', label: 'FR-4 High-TG' },
+            { value: 'CEM3',    label: 'CEM-3' },
           ]}
         />
       </Field>

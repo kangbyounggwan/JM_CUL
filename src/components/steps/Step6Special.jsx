@@ -64,7 +64,7 @@ export default function Step6Special() {
         </Field>
       )}
 
-      <Field label="빌드업 제품">
+      <Field label="빌드업 제품" gerberKey="buildupOn">
         <Switch checked={state.buildupOn} onChange={v => update('buildupOn', v)} />
       </Field>
 

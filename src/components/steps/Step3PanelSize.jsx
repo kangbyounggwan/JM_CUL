@@ -23,21 +23,46 @@ export default function Step3PanelSize({ inlineViz = false }) {
         />
       </Field>
 
-      <Field label="판넬 가로 × 세로" req opt="고객사 제공 또는 필름 사이즈">
-        <span className="input-with-unit">
-          <NumInput value={state.panelW} onChange={v => update('panelW', v)} step={0.1} />
-          <span>×</span>
-          <NumInput value={state.panelH} onChange={v => update('panelH', v)} step={0.1} />
-          <span className="unit">mm</span>
-        </span>
+      <Field label="판넬 가로 × 세로" req opt={`최대 필름 ${derived.maxFilmW}×${derived.maxFilmH} · 자주 쓰는 치수 또는 직접 입력`}>
+        <div className="panel-size-stack">
+          <span className="input-with-unit">
+            <NumInput value={state.panelW} onChange={v => update('panelW', v)} step={0.1} />
+            <span>×</span>
+            <NumInput value={state.panelH} onChange={v => update('panelH', v)} step={0.1} />
+            <span className="unit">mm</span>
+          </span>
+          <div className="preset-chips">
+            {[
+              { w: 300, h: 400 },
+              { w: 300, h: 500 },
+              { w: 400, h: 500 },
+            ].map(p => {
+              const active = Math.abs(state.panelW - p.w) < 0.01 && Math.abs(state.panelH - p.h) < 0.01;
+              return (
+                <button
+                  key={`${p.w}x${p.h}`}
+                  type="button"
+                  className={'preset-chip' + (active ? ' active' : '')}
+                  onClick={() => { update('panelW', p.w); update('panelH', p.h); }}
+                >
+                  {p.w} × {p.h}
+                </button>
+              );
+            })}
+          </div>
+        </div>
       </Field>
 
-      <Field label="킷트 사이즈">
+      {derived.filmConstraintWarn && (
+        <div className="field-warn">{derived.filmConstraintWarn}</div>
+      )}
+
+      <Field label="킷트 사이즈" gerberKey="kitOn">
         <Switch checked={state.kitOn} onChange={v => update('kitOn', v)} />
       </Field>
 
       <Conditional show={state.kitOn}>
-        <Field label="킷트 가로 × 세로" opt="고객사 제공">
+        <Field label="킷트 가로 × 세로" opt="고객사 제공" gerberKey="kitW">
           <span className="input-with-unit">
             <NumInput value={state.kitW} onChange={v => update('kitW', v)} step={0.1} />
             <span>×</span>
@@ -89,11 +114,27 @@ export default function Step3PanelSize({ inlineViz = false }) {
           </Field>
         )}
 
-        <Field label="킷트 방향" ai="AI 추천" stack>
-          <AICard html={derived.kitDirectionAI} />
+        <Field label="킷트 방향">
+          <Segmented
+            name="kit-direction"
+            value={
+              state.kitDirectionMode === 'auto'
+                ? (derived.kitInPanel?.better || 'mixed')
+                : state.kitDirectionMode
+            }
+            onChange={v => update('kitDirectionMode', v)}
+            options={[
+              { value: 'normal',  label: '정방향' },
+              { value: 'rotated', label: '역방향' },
+              { value: 'mixed',   label: '혼합' },
+            ]}
+          />
         </Field>
+        <div className="kit-dir-ai-row">
+          <AICard html={derived.kitDirectionAI} />
+        </div>
 
-        <Field label="V-cut" opt="제품 특성">
+        <Field label="V-cut" opt="제품 특성" helpKey="vCut">
           <Switch checked={state.vCut} onChange={v => update('vCut', v)} />
         </Field>
 

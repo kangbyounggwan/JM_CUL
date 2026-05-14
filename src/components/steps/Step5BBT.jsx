@@ -15,7 +15,7 @@ export default function Step5BBT() {
       isOpen={openStep === 5}
       onToggle={() => toggleStep(5)}
     >
-      <Field label="검사 방식" req>
+      <Field label="검사 방식" req helpKey="bbt">
         <Segmented
           name="bbt"
           value={state.bbtMode}
@@ -27,7 +27,7 @@ export default function Step5BBT() {
         />
       </Field>
 
-      <Field label="포인트 수" opt="홀 × 패드, 거버데이터 자동">
+      <Field label="포인트 수" opt="홀 × 패드" gerberKey="bbtPoints">
         <NumInput
           value={state.bbtPoints}
           onChange={v => update('bbtPoints', v)}

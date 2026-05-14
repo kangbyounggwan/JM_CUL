@@ -26,6 +26,7 @@ const INITIAL = {
   guideSize: 2,           // 킷트 사이 간격 (가장자리 마진 = 인접 킷트 사이 간격)
   panelKitMode: 'auto',   // 'auto' 자동 계산 | 'manual' 고객사 직접 제공
   kitsPerPanelManual: 24, // manual 일 때 사용
+  kitDirectionMode: 'auto',  // auto | normal | rotated | mixed
   vCut: false,
   missingHole: false,
 
@@ -33,9 +34,11 @@ const INITIAL = {
   structure: 'multi',
   layer: 4,
   thickness: 1.6,
+  material: 'FR4-N',       // FR4-N | FR4-HTG | CEM3
+  copperOuter: 1,          // oz: 0.5 | 1 | 2
 
   // Step 4
-  surface: 'OSP',
+  surface: 'OSP',          // OSP | TIN | ENIG3 | ENIG5 | ENEPIG | HASL
   surfUnit: 3000,
 
   // Step 5
@@ -60,6 +63,8 @@ const INITIAL = {
 
   // Step 8
   holeMin: 0.3,
+  holeMax: 6.0,
+  annualRingAuto: true,  // true: holeMin × 2 자동 / false: 수동 입력
   annualRing: 0.6,
   stack: '2',
   holeCount: 3000,
@@ -87,11 +92,31 @@ const INITIAL = {
 export function QuoteProvider({ children }) {
   const [state, setState] = useState(INITIAL);
   const [openStep, setOpenStep] = useState(1);
+  const [gerberAutoKeys, setGerberAutoKeys] = useState(() => new Set());
   const { drillVendors, drillPrices, filmVendors, filmPrices } = usePricing();
 
+  // 단일 키 업데이트 — 거버로 채워졌던 키를 수동 편집하면 자동 마크 해제
   const update = useCallback((key, value) => {
     setState(prev => ({ ...prev, [key]: value }));
+    setGerberAutoKeys(prev => {
+      if (!prev.has(key)) return prev;
+      const next = new Set(prev);
+      next.delete(key);
+      return next;
+    });
   }, []);
+
+  // 거버 일괄 적용 — 키들을 자동 마크 set에 추가
+  const applyGerber = useCallback((values) => {
+    setState(prev => ({ ...prev, ...values }));
+    setGerberAutoKeys(prev => {
+      const next = new Set(prev);
+      Object.keys(values).forEach(k => next.add(k));
+      return next;
+    });
+  }, []);
+
+  const isGerberAuto = useCallback((key) => gerberAutoKeys.has(key), [gerberAutoKeys]);
 
   const toggleStep = useCallback(n => {
     setOpenStep(prev => (prev === n ? 0 : n));
@@ -127,9 +152,19 @@ export function QuoteProvider({ children }) {
           guide: kitGuide,
         })
       : null;
+    // 사용자가 킷트 방향을 강제 선택했으면 그 모드의 결과 사용 (없으면 best 자동)
+    const chosenKitLayout = (() => {
+      if (!kitInPanel) return null;
+      switch (s.kitDirectionMode) {
+        case 'normal':  return kitInPanel.normal;
+        case 'rotated': return kitInPanel.rotated;
+        case 'mixed':   return kitInPanel.mixed;
+        default:        return kitInPanel.best;
+      }
+    })();
     const kitsPerPanel = (s.panelKitMode === 'manual' && s.kitsPerPanelManual > 0)
       ? s.kitsPerPanelManual
-      : (kitInPanel ? kitInPanel.best.total : 0);
+      : (chosenKitLayout ? chosenKitLayout.total : 0);
 
     const kitsPerRawPanel = kitsPerPanel * panelsPerRaw;
 
@@ -149,12 +184,17 @@ export function QuoteProvider({ children }) {
     const kitQty = Math.max(1, Math.ceil(s.pcsQty / 2));
 
     // ── Step 4 — 표면처리
+    const surfLabel = ({
+      'OSP': 'OSP', 'TIN': 'TIN',
+      'ENIG3': 'ENIG 0.03μm', 'ENIG5': 'ENIG 0.05μm',
+      'ENEPIG': 'ENEPIG', 'HASL': 'HASL',
+    })[s.surface] || s.surface;
     const isOspTin = s.surface === 'OSP' || s.surface === 'TIN';
     const isSmallKit = s.kitW < 150 && s.kitH < 150;
     const surfCost = s.surfUnit * panelQty;
     const surfHint = isOspTin
-      ? `◆ ${s.surface} — 킷트 사이즈 ${isSmallKit ? '<150 → 판넬 단위 처리' : '≥150 → 킷트 단위 처리'}`
-      : `◆ ${s.surface} — 판넬 수 × 가로 × 세로 × 수량 단가 적용`;
+      ? `◆ ${surfLabel} — 킷트 사이즈 ${isSmallKit ? '<150 → 판넬 단위 처리' : '≥150 → 킷트 단위 처리'}`
+      : `◆ ${surfLabel} — 판넬 수 × 가로 × 세로 × 수량 단가 적용`;
 
     // ── Step 5 — BBT
     const bbtCost =
@@ -284,7 +324,7 @@ export function QuoteProvider({ children }) {
     });
     items.push({
       name: '표면처리',
-      spec: s.surface,
+      spec: surfLabel,
       vendor: '미정',
       unit: s.surfUnit,
       qty: panelQty,
@@ -323,6 +363,20 @@ export function QuoteProvider({ children }) {
     const margin = subtotal * (s.marginRate / 100);
     const grand = Math.round((subtotal + tax + margin) / 1000) * 1000;
 
+    // ── 필름 최대 사이즈 제약 검증 ──
+    // 모든 업체의 최대 사이즈 중 가장 큰 값 = 시스템 최대치
+    let maxFilmW = 0, maxFilmH = 0;
+    Object.values(filmPrices).forEach(sizes => {
+      (sizes || []).forEach(sz => {
+        if (sz.w > maxFilmW) maxFilmW = sz.w;
+        if (sz.h > maxFilmH) maxFilmH = sz.h;
+      });
+    });
+    const exceedsFilm = (s.panelW > maxFilmW || s.panelH > maxFilmH);
+    const filmConstraintWarn = exceedsFilm
+      ? `⚠ 판넬 ${s.panelW}×${s.panelH}이 가용 필름 최대 ${maxFilmW}×${maxFilmH}을 초과합니다. 가장 큰 필름 사이즈로 처리되며 추가비가 발생할 수 있습니다.`
+      : null;
+
     // AI 추천 — 두 단계 패킹 결과 요약
     let kitDirectionAI;
     if (kitInPanel && kitsPerPanel > 0 && panelsPerRaw > 0) {
@@ -339,13 +393,20 @@ export function QuoteProvider({ children }) {
 
     // Step 상태 텍스트  (Step 2 = 제품구조, Step 3 = 판넬사이즈 — 스왑됨)
     const statuses = {
-      1: { text: s.rawSize, set: true },
+      1: {
+        text: `${s.rawSize} · ${s.thickness}mm · ${s.copperOuter === 0.5 ? '1/2' : s.copperOuter}oz`,
+        set: true,
+      },
       2: {
-        text: `${isMulti ? '다층 ' + s.layer + 'L' : '양면'} / ${s.thickness}mm · 마진 ${effectivePanelGuide}`,
+        text: (() => {
+          const mat = ({ 'FR4-N': 'FR-4 N', 'FR4-HTG': 'FR-4 HTG', 'CEM3': 'CEM-3' })[s.material] || s.material;
+          const base = isMulti ? `다층 ${s.layer}L` : '양면';
+          return `${base} · ${mat} · 마진 ${effectivePanelGuide}mm`;
+        })(),
         set: true,
       },
       3: { text: `${s.pcsQty.toLocaleString()} Pcs (+${s.lossPct}%) · ${requiredRawPanels}원판`, set: true },
-      4: { text: s.surface, set: true },
+      4: { text: surfLabel, set: true },
       5: { text: s.bbtMode === 'universal' ? '유니버셜' : '무빙', set: true },
       6: {
         text: specialItems.length ? specialItems.join(', ') : '없음',
@@ -379,16 +440,19 @@ export function QuoteProvider({ children }) {
       filmCost, filmVendor, filmSpec, filmCount, filmCandidates,
       items, subtotal, tax, margin, grand,
       kitDirectionAI, statuses,
+      filmConstraintWarn, maxFilmW, maxFilmH,
     };
   }, [state, drillVendors, drillPrices, filmVendors, filmPrices]);
 
   const value = {
     state,
     update,
+    applyGerber,
+    isGerberAuto,
     openStep,
     toggleStep,
     derived,
-    reset: () => setState(INITIAL),
+    reset: () => { setState(INITIAL); setGerberAutoKeys(new Set()); },
   };
 
   return <QuoteContext.Provider value={value}>{children}</QuoteContext.Provider>;

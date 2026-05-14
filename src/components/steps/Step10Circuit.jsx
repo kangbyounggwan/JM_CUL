@@ -48,7 +48,7 @@ export default function Step10Circuit() {
         />
       </Field>
 
-      <Field label="PSR 색상" req>
+      <Field label="PSR 색상" req gerberKey="psrColor" helpKey="psrColor">
         <Segmented
           name="psr-color"
           value={state.psrColor}
